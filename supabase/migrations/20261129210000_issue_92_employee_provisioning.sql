@@ -2,9 +2,11 @@
 -- PREPARED, NOT APPLIED. Do not run against connexa-dev or Production without
 -- separate explicit authorization from the Technology Manager.
 --
--- Dependency: Issue #97 foundation migration 20261126005001 and audit access
--- hardening migration 20261126005334 must already be applied. This migration
--- reuses public.administrative_audit_logs and does not modify #97 migrations.
+-- Dependency: Issue #97 migrations 20261126005001 (audit foundation),
+-- 20261126005334 (no-direct-access policy) and 20261126005949 (truncate guard /
+-- service_role append-only grants) must be integrated into main and applied
+-- before this migration. This migration reuses the resulting audit table and
+-- does not modify #97 migrations.
 -- SQA-only migrations 20261126010200 and 20261126010300 are NOT dependencies.
 --
 -- This migration adds only the #92 operational schema/RPCs and the minimum
@@ -61,7 +63,7 @@ alter table private.employee_provisioning_operations enable row level security;
 revoke all on table private.employee_provisioning_operations
   from public, anon, authenticated, service_role;
 
--- Fail early if the #97 audit foundation is not installed.
+-- Fail early unless the complete foundational #97 audit chain is installed.
 do $dependency$
 begin
   if to_regclass('public.administrative_audit_logs') is null then
@@ -75,7 +77,38 @@ begin
        and conname = 'administrative_audit_logs_target_type_check'
        and contype = 'c'
   ) then
-    raise exception 'Issue #92 requires the #97 audit target_type constraint from migration 20261126005001';
+    raise exception 'Issue #92 requires #97 migration 20261126005001 (audit target_type constraint)';
+  end if;
+
+  if not (select relrowsecurity from pg_class
+           where oid = 'public.administrative_audit_logs'::regclass) then
+    raise exception 'Issue #92 requires RLS from #97 migration 20261126005001';
+  end if;
+
+  if not exists (
+    select 1 from pg_policy
+     where polrelid = 'public.administrative_audit_logs'::regclass
+       and polname = 'administrative_audit_logs_no_direct_access'
+  ) then
+    raise exception 'Issue #92 requires #97 migration 20261126005334 (no-direct-access policy)';
+  end if;
+
+  if not exists (
+    select 1 from pg_trigger
+     where tgrelid = 'public.administrative_audit_logs'::regclass
+       and tgname = 'administrative_audit_logs_append_only'
+       and not tgisinternal
+  ) then
+    raise exception 'Issue #92 requires #97 migration 20261126005001 (append-only row trigger)';
+  end if;
+
+  if not exists (
+    select 1 from pg_trigger
+     where tgrelid = 'public.administrative_audit_logs'::regclass
+       and tgname = 'administrative_audit_logs_no_truncate'
+       and not tgisinternal
+  ) then
+    raise exception 'Issue #92 requires #97 migration 20261126005949 (truncate protection)';
   end if;
 end;
 $dependency$;

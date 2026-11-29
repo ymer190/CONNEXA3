@@ -315,7 +315,7 @@ jobs:
           echo "Issue 92 DEV Auth test skipped: configure SUPABASE_DEV_AUTH_TEST_URL and SUPABASE_DEV_AUTH_TEST_ADMIN_KEY as GitHub Actions secrets."
 
   validate-issue-92-postgres-draft:
-    name: Validate issue 92 SQL draft in disposable PostgreSQL
+    name: Validate official issue 92 migration in disposable PostgreSQL
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -338,14 +338,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes postgresql-client
 
-      - name: Create isolated schema fixture and compile SQL draft
+      - name: Apply official Issue 92 migration to disposable PostgreSQL
         env:
           PGPASSWORD: postgres
         run: |
           psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 \
             --file scripts/issue-92-postgres-syntax-fixture.sql
           psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 \
-            --file docs/contracts/employee-provisioning-issue-92-migration-draft.sql
+            --file supabase/migrations/20261129210000_issue_92_employee_provisioning.sql
+
+      - name: Verify audit constraints, security and atomic employee.created transaction
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/issue-92-audit-migration-test.sh
 
       - name: Exercise concurrent issue 92 invite reissue claims and persistence
         env:

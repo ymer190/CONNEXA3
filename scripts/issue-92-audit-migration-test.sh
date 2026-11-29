@@ -65,9 +65,9 @@ begin
   if not exists (
     select 1 from pg_policy
      where polrelid = 'public.administrative_audit_logs'::regclass
-       and polname = 'administrative_audit_logs_deny_direct_access'
+       and polname = 'administrative_audit_logs_no_direct_access'
   ) then
-    raise exception 'Existing #97 deny policy was not preserved';
+    raise exception 'Official #97 no_direct_access policy was not preserved';
   end if;
 
   if has_table_privilege('anon','public.administrative_audit_logs','SELECT')
@@ -76,11 +76,21 @@ begin
      or has_table_privilege('authenticated','public.administrative_audit_logs','INSERT') then
     raise exception 'Migration broadened anon/authenticated audit table privileges';
   end if;
-  if not has_table_privilege('service_role','public.administrative_audit_logs','INSERT') then
-    raise exception 'Existing service_role INSERT grant was not preserved';
+
+  -- Match #97's actual sequence: GRANT ALL to service_role, then revoke
+  -- UPDATE/DELETE/TRUNCATE in migration 20261126005949.
+  if not has_table_privilege('service_role','public.administrative_audit_logs','SELECT')
+     or not has_table_privilege('service_role','public.administrative_audit_logs','INSERT') then
+    raise exception 'Official #97 service_role SELECT/INSERT grants were not preserved';
   end if;
-  if has_table_privilege('service_role','public.administrative_audit_logs','SELECT') then
-    raise exception 'Migration broadened service_role audit table privileges';
+  if has_table_privilege('service_role','public.administrative_audit_logs','UPDATE')
+     or has_table_privilege('service_role','public.administrative_audit_logs','DELETE')
+     or has_table_privilege('service_role','public.administrative_audit_logs','TRUNCATE') then
+    raise exception 'Official #97 append-only service_role revocations were not preserved';
+  end if;
+  if not has_sequence_privilege('service_role','public.administrative_audit_logs_id_seq','USAGE')
+     or not has_sequence_privilege('service_role','public.administrative_audit_logs_id_seq','SELECT') then
+    raise exception 'Official #97 service_role sequence grants were not preserved';
   end if;
 
   insert into public.administrative_audit_logs(action,target_type,target_id,outcome)
@@ -181,5 +191,5 @@ begin
 end;
 $verify_atomicity$;
 
-select 'PASS: metadata/target_type constraints, RLS/grants, append-only and atomic employee.created transaction' as result;
+select 'PASS: #97 official audit fixture, metadata/target_type constraints, RLS/grants, append-only and atomic employee.created transaction' as result;
 SQL

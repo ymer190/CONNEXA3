@@ -49,6 +49,19 @@ export async function createEmployeeAuthIdentity(
       const status = "status" in error && typeof error.status === "number"
         ? error.status
         : null;
+      const errorCode = "code" in error && typeof error.code === "string"
+        ? error.code.toLowerCase()
+        : "";
+      const message = typeof error.message === "string"
+        ? error.message.toLowerCase()
+        : "";
+      if (
+        errorCode === "email_exists" ||
+        errorCode === "user_already_exists" ||
+        (status === 422 && /already (registered|exists)/.test(message))
+      ) {
+        return { kind: "already_exists" as const };
+      }
       return status !== null && status < 500
         ? { kind: "not_created" as const }
         : { kind: "unknown" as const };

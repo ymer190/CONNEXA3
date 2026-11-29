@@ -345,3 +345,8 @@ jobs:
             --file scripts/issue-92-postgres-syntax-fixture.sql
           psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 \
             --file docs/contracts/employee-provisioning-issue-92-migration-draft.sql
+
+      - name: Exercise concurrent issue 92 invite reissue claims and persistence
+        env:
+          PGPASSWORD: postgres
+        run: bash scripts/issue-92-reissue-concurrency-test.sh

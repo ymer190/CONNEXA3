@@ -500,7 +500,7 @@ $$;
 create or replace function public.admin_claim_employee_invite_link_reissue(
   p_operation_id uuid, p_actor_user_id uuid, p_reissue_claim_id uuid
 )
-returns boolean language plpgsql security definer set search_path = '' as $
+returns boolean language plpgsql security definer set search_path = '' as $$
 begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'Service role required' using errcode = '42501';
@@ -518,12 +518,12 @@ begin
        or op.invite_reissue_claimed_at < now() - interval '10 minutes');
   return found;
 end;
-$;
+$$;
 
 create or replace function public.admin_release_employee_invite_link_reissue(
   p_operation_id uuid, p_reissue_claim_id uuid
 )
-returns boolean language plpgsql security definer set search_path = '' as $
+returns boolean language plpgsql security definer set search_path = '' as $$
 begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'Service role required' using errcode = '42501';
@@ -534,7 +534,7 @@ begin
    where op.id = p_operation_id and op.invite_reissue_claim_id = p_reissue_claim_id;
   return found;
 end;
-$;
+$$;
 
 create or replace function public.admin_get_employee_provisioning_reissue_context(
   p_operation_id uuid,

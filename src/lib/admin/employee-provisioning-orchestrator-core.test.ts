@@ -32,6 +32,10 @@ function dependencies(overrides: Partial<EmployeeProvisioningDependencies> = {})
       events.push("mark-auth-creation-started");
       return true;
     },
+    markAuthCreationRejected: async () => {
+      events.push("mark-auth-creation-rejected");
+      return true;
+    },
     createAuthIdentityWithFirstAccessPending: async () => {
       events.push("create-auth-identity");
       return {
@@ -506,4 +510,25 @@ test("persists the encrypted first-access link before returning success", async 
     "manual-reconciliation",
   ]);
   assert.equal(events.includes("send-invite-email"), false);
+});
+
+test("records an existing Auth email as a terminal rejection without manual reconciliation", async () => {
+  const { dependencies: deps, events } = dependencies({
+    createAuthIdentityWithFirstAccessPending: async () => {
+      events.push("create-auth-identity");
+      return { kind: "already_exists" };
+    },
+  });
+
+  assert.deepEqual(await runEmployeeProvisioning(payload, deps), {
+    kind: "failed",
+    code: "AUTH_EMAIL_ALREADY_REGISTERED",
+    operationId: "operation-1",
+  });
+  assert.deepEqual(events, [
+    "claim",
+    "mark-auth-creation-started",
+    "create-auth-identity",
+    "mark-auth-creation-rejected",
+  ]);
 });

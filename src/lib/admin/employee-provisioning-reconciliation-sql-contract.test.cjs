@@ -110,9 +110,11 @@ test("first-access link reissue context is service-role-only and actor-bound", (
   assert.ok(rpc.includes("op.status = 'completed'"));
   assert.ok(rpc.includes("op.phase = 'completed'"));
   assert.ok(rpc.includes("op.email_envelope"));
+  assert.ok(rpc.includes("op.invite_reissue_claim_id = p_reissue_claim_id"));
+  assert.ok(rpc.includes("op.invite_reissue_claimed_at > now() - interval '10 minutes'"));
   assert.ok(!rpc.includes("select op.invite_link_envelope"));
-  assert.ok(sql.includes("revoke all on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid)"));
-  assert.ok(sql.includes("grant execute on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid) to service_role;"));
+  assert.ok(sql.includes("revoke all on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid,uuid)"));
+  assert.ok(sql.includes("grant execute on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid,uuid) to service_role;"));
 });
 
 test("reissued links are replaced only by service role and produce a central audit event", () => {
@@ -132,6 +134,8 @@ test("reissued links are replaced only by service role and produce a central aud
   assert.ok(rpc.includes("op.status = 'completed'"));
   assert.ok(rpc.includes("op.phase = 'completed'"));
   assert.ok(rpc.includes("from auth.users au"));
+  assert.ok(rpc.includes("op.invite_reissue_claim_id = p_reissue_claim_id"));
+  assert.ok(rpc.includes("op.invite_reissue_claimed_at > now() - interval '10 minutes'"));
   assert.ok(rpc.includes("au.email_confirmed_at is null"));
   assert.ok(rpc.includes("au.raw_app_meta_data ->> 'first_access_pending' = 'true'"));
   assert.ok(rpc.includes("au.raw_app_meta_data ->> 'employee_provisioning_operation_id' = p_operation_id::text"));
@@ -139,7 +143,7 @@ test("reissued links are replaced only by service role and produce a central aud
   assert.ok(rpc.includes("Auth identity is no longer pending first access for this operation"));
   assert.ok(rpc.includes("'employee.first_access_link_reissued'"));
   assert.ok(rpc.includes("jsonb_build_object"));
-  assert.ok(sql.includes("grant execute on function public.admin_replace_employee_invite_link(uuid,uuid,text) to service_role;"));
+  assert.ok(sql.includes("grant execute on function public.admin_replace_employee_invite_link(uuid,uuid,uuid,text) to service_role;"));
 });
 
 test("first-access link generation is centrally audited without bearer material", () => {
@@ -156,4 +160,32 @@ test("first-access link generation is centrally audited without bearer material"
   assert.ok(rpc.includes("'employee.first_access_link_generated'"));
   assert.ok(rpc.includes("'provisioning_operation_id'"));
   assert.ok(rpc.includes("'delivery_channel', 'manual'"));
+});
+
+
+test("reissue token generation is protected by an expiring per-operation lease", () => {
+  const claimStart = sql.indexOf(
+    "create or replace function public.admin_claim_employee_invite_link_reissue(",
+  );
+  const claimEnd = sql.indexOf(
+    "\ncreate or replace function public.admin_release_employee_invite_link_reissue(",
+    claimStart,
+  );
+  assert.notEqual(claimStart, -1);
+  assert.notEqual(claimEnd, -1);
+  const claimRpc = sql.slice(claimStart, claimEnd);
+  assert.ok(claimRpc.includes("auth.jwt() ->> 'role'"));
+  assert.ok(claimRpc.includes("<> 'service_role'"));
+  assert.ok(claimRpc.includes("invite_reissue_claim_id = p_reissue_claim_id"));
+  assert.ok(claimRpc.includes("interval '10 minutes'"));
+
+  const adapterSource = readFileSync(
+    join(root, "src/lib/admin/supabase-employee-invite.ts"),
+    "utf8",
+  );
+  const reissueStart = adapterSource.indexOf("export async function reissueEmployeeFirstAccessLink(");
+  const reissueBody = adapterSource.slice(reissueStart);
+  assert.ok(reissueBody.indexOf("admin_claim_employee_invite_link_reissue") < reissueBody.indexOf("generateLink("));
+  assert.ok(reissueBody.includes("p_reissue_claim_id: reissueClaimId"));
+  assert.ok(reissueBody.includes("admin_release_employee_invite_link_reissue"));
 });

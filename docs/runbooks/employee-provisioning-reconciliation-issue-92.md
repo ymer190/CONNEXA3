@@ -23,6 +23,7 @@
 |---|---|
 | Operação já completed e mesma chave/hash | Retornar replay; não chamar Auth novamente |
 | Mesma chave com hash diferente | Retornar conflito; preservar operação original |
+| Auth informa e-mail já cadastrado (rejeição definitiva) | Marcar operação `rejected` com ator/claim validados; responder HTTP 409; não criar perfil/vínculo nem iniciar reconciliação manual |
 | Outra requisição mantém claim válido | Retornar em andamento; não executar efeitos colaterais |
 | Auth retorna resultado desconhecido/timeout | manual_reconciliation_required; não repetir convite |
 | Auth criou identidade, mas persistência do auth_user_id falhou | Não iniciar gravações de domínio; reconciliar a identidade por correlação comprovada |
@@ -86,3 +87,9 @@ Uma operação só pode sair de reconciliação quando houver uma destas conclus
 ## 7. Estado atual
 
 A implementação da rota e dos adapters está em andamento na PR #152. O SQL da tabela operacional/RPC está em `docs/contracts/employee-provisioning-issue-92-migration-draft.sql`, ainda não é uma migration aplicada. A RPC acessível ao administrador é status-only; não há consulta PostgREST que retorne Auth ID, e-mail/link cifrados ou tokens. A reemissão controlada do link está implementada por endpoint server-side e RPCs exclusivas de `service_role`, limitada ao ator original, a operações concluídas e à identidade Auth ainda não confirmada. O link é disponibilizado manualmente somente ao administrador autenticado que iniciou a operação; não existe envio automático. Até validar integralmente #92/#93 e aplicar as RPCs em janela DEV autorizada, não executar provisionamentos reais.
+
+## 8. Reemissão concorrente e rejeição definitiva (29/11/2026)
+
+- Antes de gerar novo token, o endpoint deve adquirir uma lease exclusiva por operação por RPC `service_role`. A persistência do novo envelope valida o mesmo claim e o estado Auth ainda não confirmado; o update do envelope e a auditoria são atômicos.
+- A lease tem expiração de 10 minutos para recuperação após queda do processo. Uma solicitação que não detém o claim atual não pode gerar nem persistir novo token.
+- Rejeição Auth por e-mail já cadastrado não é resultado ambíguo: deve encerrar a operação em estado terminal `rejected`, com `failure_code=email_already_registered`, desde que a identidade ainda não tenha sido criada/persistida. Não converter esse cenário em reconciliação manual.

@@ -91,6 +91,19 @@ function responseForResult(result: EmployeeProvisioningResult): Response {
     );
   }
 
+  if (result.code === "AUTH_EMAIL_ALREADY_REGISTERED") {
+    return Response.json(
+      {
+        success: false,
+        error: {
+          code: result.code,
+          message: "Já existe uma conta Auth com este e-mail. Verifique o cadastro antes de tentar novamente.",
+        },
+      },
+      { status: 409 },
+    );
+  }
+
   const status = result.code === "AUTH_IDENTITY_NOT_CREATED" ||
     result.code === "DOMAIN_TRANSACTION_FAILED"
     ? 502

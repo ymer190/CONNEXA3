@@ -13,7 +13,7 @@ create table auth.users (
 );
 create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
 -- The disposable fixture invokes only the service-role reissue RPCs.
-create function auth.jwt() returns jsonb language sql stable as $ select '{"role":"service_role"}'::jsonb $;
+create function auth.jwt() returns jsonb language sql stable as $$ select '{"role":"service_role"}'::jsonb $$;
 
 create schema extensions;
 create function extensions.digest(text, text) returns bytea

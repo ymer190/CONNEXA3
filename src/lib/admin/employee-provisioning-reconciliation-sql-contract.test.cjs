@@ -194,7 +194,7 @@ test("definitive duplicate Auth email rejection is terminal and actor/claim-boun
   assert.match(sql, /status in \([^)]*'rejected'[^)]*\)/);
   assert.match(sql, /'rejected'\s*\n\s*\)\)/);
   const start = sql.indexOf("create or replace function public.admin_reject_employee_provisioning(");
-  const end = sql.indexOf("\\ncreate or replace function public.admin_mark_employee_provisioning_manual_reconciliation(", start);
+  const end = sql.indexOf("\ncreate or replace function public.admin_mark_employee_provisioning_manual_reconciliation(", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const rpc = sql.slice(start, end);

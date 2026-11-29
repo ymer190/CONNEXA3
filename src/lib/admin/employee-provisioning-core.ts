@@ -6,6 +6,7 @@ export const PROVISIONING_STATUSES = [
   "compensation_pending",
   "compensated",
   "manual_reconciliation_required",
+  "rejected",
 ] as const;
 
 export type ProvisioningStatus = (typeof PROVISIONING_STATUSES)[number];
@@ -78,6 +79,7 @@ const ALLOWED_TRANSITIONS: Record<ProvisioningStatus, readonly ProvisioningStatu
   compensation_pending: ["compensated", "manual_reconciliation_required"],
   compensated: [],
   manual_reconciliation_required: ["compensation_pending", "compensated"],
+  rejected: [],
 };
 
 export function transitionProvisioningOperation(

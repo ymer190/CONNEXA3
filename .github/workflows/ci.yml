@@ -77,6 +77,7 @@ jobs:
           src/lib/admin/employee-provisioning-invite-link-crypto-core.test.ts
           src/lib/admin/employee-provisioning-handler.test.ts
           src/lib/admin/employee-provisioning-reconciliation-handler.test.ts
+          src/lib/admin/employee-invite-reissue-handler.test.ts
           src/lib/admin/employee-provisioning-reconciliation-sql-contract.test.cjs
 
       - name: Run ESLint

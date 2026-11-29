@@ -20,6 +20,8 @@ create table private.employee_provisioning_operations (
     check (length(email_envelope) between 1 and 4096 and email_envelope like 'v1.%'),
   invite_link_envelope text null
     check (invite_link_envelope is null or (length(invite_link_envelope) between 1 and 4096 and invite_link_envelope like 'v1.%')),
+  invite_reissue_claim_id uuid null,
+  invite_reissue_claimed_at timestamptz null,
   status text not null default 'pending'
     check (status in ('pending', 'completed', 'compensation_pending', 'compensated', 'manual_reconciliation_required')),
   phase text not null default 'claimed'
@@ -488,9 +490,49 @@ $$;
 -- retrieve the encrypted envelope, and only the server-side service role may
 -- call this RPC. The application decrypts the envelope after this check.
 -- Server-only reissue context: never return link tokens or decrypted PII.
+create or replace function public.admin_claim_employee_invite_link_reissue(
+  p_operation_id uuid, p_actor_user_id uuid, p_reissue_claim_id uuid
+)
+returns boolean language plpgsql security definer set search_path = '' as $
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    raise exception 'Service role required' using errcode = '42501';
+  end if;
+  if p_reissue_claim_id is null then
+    raise exception 'Reissue claim is required' using errcode = '22023';
+  end if;
+  update private.employee_provisioning_operations op
+     set invite_reissue_claim_id = p_reissue_claim_id,
+         invite_reissue_claimed_at = now(), updated_at = now()
+   where op.id = p_operation_id and op.actor_user_id = p_actor_user_id
+     and op.status = 'completed' and op.phase = 'completed'
+     and op.auth_user_id is not null and op.invite_link_envelope is not null
+     and (op.invite_reissue_claim_id is null
+       or op.invite_reissue_claimed_at < now() - interval '10 minutes');
+  return found;
+end;
+$;
+
+create or replace function public.admin_release_employee_invite_link_reissue(
+  p_operation_id uuid, p_reissue_claim_id uuid
+)
+returns boolean language plpgsql security definer set search_path = '' as $
+begin
+  if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
+    raise exception 'Service role required' using errcode = '42501';
+  end if;
+  update private.employee_provisioning_operations op
+     set invite_reissue_claim_id = null, invite_reissue_claimed_at = null,
+         updated_at = now()
+   where op.id = p_operation_id and op.invite_reissue_claim_id = p_reissue_claim_id;
+  return found;
+end;
+$;
+
 create or replace function public.admin_get_employee_provisioning_reissue_context(
   p_operation_id uuid,
-  p_actor_user_id uuid
+  p_actor_user_id uuid,
+  p_reissue_claim_id uuid
 )
 returns table (auth_user_id uuid, email_envelope text)
 language plpgsql
@@ -510,15 +552,18 @@ begin
      and op.status = 'completed'
      and op.phase = 'completed'
      and op.auth_user_id is not null
-     and op.invite_link_envelope is not null;
+     and op.invite_link_envelope is not null
+     and op.invite_reissue_claim_id = p_reissue_claim_id
+     and op.invite_reissue_claimed_at > now() - interval '10 minutes';
 end;
-$$;
+$;
 
 -- Replace only the bearer envelope after the server has confirmed the same
 -- Auth identity is still unconfirmed and belongs to this operation.
 create or replace function public.admin_replace_employee_invite_link(
   p_operation_id uuid,
   p_actor_user_id uuid,
+  p_reissue_claim_id uuid,
   p_invite_link_envelope text
 )
 returns boolean
@@ -549,6 +594,8 @@ begin
      and op.status = 'completed'
      and op.phase = 'completed'
      and op.auth_user_id is not null
+     and op.invite_reissue_claim_id = p_reissue_claim_id
+     and op.invite_reissue_claimed_at > now() - interval '10 minutes'
    for update;
 
   if not found then
@@ -585,6 +632,8 @@ begin
 
   update private.employee_provisioning_operations op
      set invite_link_envelope = p_invite_link_envelope,
+         invite_reissue_claim_id = null,
+         invite_reissue_claimed_at = null,
          updated_at = now()
    where op.id = p_operation_id
      and op.actor_user_id = p_actor_user_id
@@ -747,9 +796,13 @@ revoke all on function public.admin_commit_employee_provisioning(uuid,uuid,uuid,
   from public, anon, authenticated, service_role;
 revoke all on function public.admin_persist_employee_invite_link(uuid,uuid,text)
   from public, anon, authenticated, service_role;
-revoke all on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid)
+revoke all on function public.admin_claim_employee_invite_link_reissue(uuid,uuid,uuid)
   from public, anon, authenticated, service_role;
-revoke all on function public.admin_replace_employee_invite_link(uuid,uuid,text)
+revoke all on function public.admin_release_employee_invite_link_reissue(uuid,uuid)
+  from public, anon, authenticated, service_role;
+revoke all on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid,uuid)
+  from public, anon, authenticated, service_role;
+revoke all on function public.admin_replace_employee_invite_link(uuid,uuid,uuid,text)
   from public, anon, authenticated, service_role;
 revoke all on function public.admin_mark_employee_compensation_pending(uuid,uuid)
   from public, anon, authenticated, service_role;
@@ -766,8 +819,10 @@ grant execute on function public.admin_persist_employee_auth_user_id(uuid,uuid,u
 grant execute on function public.admin_get_employee_provisioning_operation(uuid) to authenticated;
 grant execute on function public.admin_commit_employee_provisioning(uuid,uuid,uuid,text,uuid) to authenticated;
 grant execute on function public.admin_persist_employee_invite_link(uuid,uuid,text) to authenticated;
-grant execute on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid) to service_role;
-grant execute on function public.admin_replace_employee_invite_link(uuid,uuid,text) to service_role;
+grant execute on function public.admin_claim_employee_invite_link_reissue(uuid,uuid,uuid) to service_role;
+grant execute on function public.admin_release_employee_invite_link_reissue(uuid,uuid) to service_role;
+grant execute on function public.admin_get_employee_provisioning_reissue_context(uuid,uuid,uuid) to service_role;
+grant execute on function public.admin_replace_employee_invite_link(uuid,uuid,uuid,text) to service_role;
 grant execute on function public.admin_mark_employee_compensation_pending(uuid,uuid) to authenticated;
 grant execute on function public.admin_mark_employee_compensated(uuid,uuid) to authenticated;
 grant execute on function public.admin_complete_employee_provisioning(uuid,uuid) to authenticated;

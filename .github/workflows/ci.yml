@@ -283,6 +283,36 @@ jobs:
         if: env.HAS_AUTH_TEST_SECRETS != 'true'
         run: echo "Authenticated browser test skipped because its GitHub Actions secrets are not configured."
 
+  validate-issue-92-auth-dev:
+    name: Validate issue 92 Auth identity flow in authorized DEV
+    runs-on: ubuntu-latest
+    env:
+      HAS_ISSUE_92_DEV_AUTH_TEST_SECRETS: ${{ secrets.SUPABASE_DEV_AUTH_TEST_URL != '' && secrets.SUPABASE_DEV_AUTH_TEST_ADMIN_KEY != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify issue 92 Auth identity reuse in connexa-dev
+        if: env.HAS_ISSUE_92_DEV_AUTH_TEST_SECRETS == 'true'
+        env:
+          SUPABASE_CI_URL: ${{ secrets.SUPABASE_DEV_AUTH_TEST_URL }}
+          SUPABASE_CI_ADMIN_KEY: ${{ secrets.SUPABASE_DEV_AUTH_TEST_ADMIN_KEY }}
+          ALLOW_SHARED_DEV_AUTH_TEST: 'true'
+        run: node scripts/issue-92-auth-identity-flow-smoke.cjs
+
+      - name: Explain skipped DEV Auth identity integration test
+        if: env.HAS_ISSUE_92_DEV_AUTH_TEST_SECRETS != 'true'
+        run: |
+          echo "Issue 92 DEV Auth test skipped: configure SUPABASE_DEV_AUTH_TEST_URL and SUPABASE_DEV_AUTH_TEST_ADMIN_KEY as GitHub Actions secrets."
+
   validate-issue-92-postgres-draft:
     name: Validate issue 92 SQL draft in disposable PostgreSQL
     runs-on: ubuntu-latest

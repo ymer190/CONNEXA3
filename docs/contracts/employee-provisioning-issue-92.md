@@ -161,3 +161,30 @@ Até lá, manter a PR #152 Draft e limitar as alterações a código puro, teste
 - E-mail já cadastrado no Supabase Auth é tratado como rejeição definitiva: a RPC autenticada, com ator e claim vinculados, transiciona a operação para `rejected` somente quando ainda está em `auth_creation_started` e sem `auth_user_id`. A API retorna HTTP 409; não cria perfil, vínculo ou convite.
 - `rejected` é estado terminal. Uma nova tentativa com a mesma chave de idempotência não retoma a operação rejeitada.
 - Testes de contrato SQL, orquestração e contrato HTTP cobrem esses comportamentos. A aprovação depende do CI no HEAD atualizado e de revisão do Tech Lead.
+
+
+## 13. Migration oficial #92 — preparada para revisão (29/11/2026)
+
+**Arquivo canônico:** `supabase/migrations/20261129210000_issue_92_employee_provisioning.sql`.
+
+A migration foi preparada na branch da PR #152, mas **não foi aplicada** em nenhum projeto Supabase. A dependência obrigatória é a fundação da #97:
+- `20261126005001_issue_97_device_session_audit`: cria `public.administrative_audit_logs` e a constraint original de `target_type`;
+- `20261126005334_issue_97_harden_audit_access`: estabelece a proteção de acesso da auditoria.
+
+As migrations SQA-only `20261126010200` e `20261126010300` não são dependências. A migration #92 verifica previamente a existência da tabela e da constraint da #97 e falha de forma explícita se a fundação não estiver instalada.
+
+**Extensão da auditoria:** adiciona `metadata jsonb NULL`, sem default, com CHECK permitindo somente NULL ou objeto JSON; substitui somente `administrative_audit_logs_target_type_check`, preservando os valores existentes (`device`, `session`, `support_ticket`, `it_support_assignment`, `department`, `organization`) e acrescentando `profile`. As demais constraints não são alteradas.
+
+**Segurança preservada:** a migration não altera RLS, policies, grants da tabela nem triggers append-only. A tabela operacional da #92 permanece sem privilégios diretos para `anon`, `authenticated` e `service_role`; as RPCs mantêm grants explícitos conforme o contrato.
+
+**Atomicidade:** `admin_commit_employee_provisioning` grava perfil, vínculo e `employee.created` na mesma transação PostgreSQL. Uma falha na inserção da auditoria aborta a chamada e reverte perfil, vínculo e atualização da operação. A criação da identidade no Supabase Auth é uma etapa externa e não faz parte dessa transação PostgreSQL.
+
+**Validação no CI:** o job PostgreSQL 17 descartável aplica a migration oficial sobre uma fixture que reproduz a estrutura/proteções existentes da #97. O teste verifica:
+- compilação/aplicação da migration;
+- metadata NULL/objeto aceitos e escalar/array rejeitados;
+- todos os valores antigos de `target_type` e o novo `profile` aceitos; valor desconhecido rejeitado;
+- RLS/policy e privilégios de tabela mantidos;
+- UPDATE/DELETE/TRUNCATE bloqueados;
+- commit conjunto de perfil/vínculo/auditoria e rollback integral quando a auditoria falha.
+
+A fixture e os testes rodam somente no serviço PostgreSQL efêmero do GitHub Actions. Não acessam DEV nem Production. A migration não deve ser aplicada até revisão do commit e autorização separada.

@@ -1,4 +1,7 @@
--- DRAFT ONLY — Issue #92 employee provisioning persistence.
+-- HISTORICAL REVIEW ARTIFACT — superseded by the canonical migration:
+-- supabase/migrations/20261129210000_issue_92_employee_provisioning.sql
+-- CI now validates the canonical migration file, not this draft.
+-- Keep this artifact for traceability only; do not apply it.
 -- This file is a review artifact, NOT an executable migration.
 -- Do not apply to connexa-dev or Production until Tech Lead review and an
 -- ordered Supabase migration has been generated through the approved workflow.

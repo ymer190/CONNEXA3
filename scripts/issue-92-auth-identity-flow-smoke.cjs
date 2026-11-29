@@ -61,10 +61,25 @@ async function main() {
       created.user.id,
       "generateLink(invite) must reuse the exact Auth identity created by createUser",
     );
+    // generateLink(invite) may return a reduced User representation that omits
+    // email_confirmed_at. Verify the persisted Auth record instead of asserting
+    // against that partial response.
+    const { data: persisted, error: persistedError } =
+      await supabase.auth.admin.getUserById(created.user.id);
+
+    if (persistedError) {
+      throw new Error(`getUserById after generateLink(invite) failed: ${persistedError.message}`);
+    }
+
     assert.equal(
-      generated.user?.email_confirmed_at,
+      persisted.user?.id,
+      created.user.id,
+      "the persisted Auth identity must remain the identity created for this operation",
+    );
+    assert.equal(
+      persisted.user?.email_confirmed_at ?? null,
       null,
-      "the invite identity must remain unconfirmed until the first-access flow is accepted",
+      "the persisted invite identity must remain unconfirmed until the first-access flow is accepted",
     );
     assert.equal(
       generated.user?.app_metadata?.first_access_pending,

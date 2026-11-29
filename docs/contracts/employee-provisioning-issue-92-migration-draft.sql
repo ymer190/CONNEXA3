@@ -563,7 +563,7 @@ begin
      and op.invite_reissue_claim_id = p_reissue_claim_id
      and op.invite_reissue_claimed_at > now() - interval '10 minutes';
 end;
-$;
+$$;
 
 -- Replace only the bearer envelope after the server has confirmed the same
 -- Auth identity is still unconfirmed and belongs to this operation.

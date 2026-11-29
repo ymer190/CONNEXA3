@@ -168,10 +168,11 @@ Até lá, manter a PR #152 Draft e limitar as alterações a código puro, teste
 **Arquivo canônico:** `supabase/migrations/20261129210000_issue_92_employee_provisioning.sql`.
 
 A migration foi preparada na branch da PR #152, mas **não foi aplicada** em nenhum projeto Supabase. A dependência obrigatória é a fundação da #97:
-- `20261126005001_issue_97_device_session_audit`: cria `public.administrative_audit_logs` e a constraint original de `target_type`;
-- `20261126005334_issue_97_harden_audit_access`: estabelece a proteção de acesso da auditoria.
+- `20261126005001_issue_97_device_session_audit`: cria `public.administrative_audit_logs`, RLS, grants iniciais do `service_role` e trigger append-only para UPDATE/DELETE;
+- `20261126005334_issue_97_harden_audit_access`: cria a policy `administrative_audit_logs_no_direct_access`;
+- `20261126005949_issue_97_protect_audit_truncation`: cria a proteção de TRUNCATE e revoga UPDATE/DELETE/TRUNCATE do `service_role`.
 
-As migrations SQA-only `20261126010200` e `20261126010300` não são dependências. A migration #92 verifica previamente a existência da tabela e da constraint da #97 e falha de forma explícita se a fundação não estiver instalada.
+As migrations SQA-only `20261126010200` e `20261126010300` não são dependências. A migration #92 exige que as três migrations fundamentais acima estejam integradas à `main` e aplicadas antes dela. O guard SQL valida a tabela/constraint, RLS, a policy `administrative_audit_logs_no_direct_access`, o trigger `administrative_audit_logs_append_only` e o trigger `administrative_audit_logs_no_truncate`; falha explicitamente se qualquer pré-requisito estiver ausente. A migration não tenta substituir nem corrigir a cadeia #97.
 
 **Extensão da auditoria:** adiciona `metadata jsonb NULL`, sem default, com CHECK permitindo somente NULL ou objeto JSON; substitui somente `administrative_audit_logs_target_type_check`, preservando os valores existentes (`device`, `session`, `support_ticket`, `it_support_assignment`, `department`, `organization`) e acrescentando `profile`. As demais constraints não são alteradas.
 
@@ -187,4 +188,4 @@ As migrations SQA-only `20261126010200` e `20261126010300` não são dependênci
 - UPDATE/DELETE/TRUNCATE bloqueados;
 - commit conjunto de perfil/vínculo/auditoria e rollback integral quando a auditoria falha.
 
-A fixture e os testes rodam somente no serviço PostgreSQL efêmero do GitHub Actions. Não acessam DEV nem Production. A migration não deve ser aplicada até revisão do commit e autorização separada.
+A fixture reproduz a sequência oficial #97: `GRANT ALL` inicial de tabela ao `service_role`, grants `USAGE, SELECT` na sequence, policy com nome oficial, trigger append-only, trigger de TRUNCATE e revogação posterior de UPDATE/DELETE/TRUNCATE do `service_role`. Os testes validam SELECT/INSERT retidos, operações mutáveis revogadas e os privilégios da sequence. A fixture e os testes rodam somente no serviço PostgreSQL efêmero do GitHub Actions. Não acessam DEV nem Production. A migration não deve ser aplicada até revisão do commit e autorização separada.

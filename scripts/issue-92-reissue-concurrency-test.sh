@@ -95,6 +95,11 @@ if [[ "$persisted" != "t" ]]; then
   exit 1
 fi
 
+if [[ "$(cat "$workdir/generated-by")" != "$winner" ]]; then
+  echo "FAIL: synthetic link generation was not exclusive to the lease winner"
+  exit 1
+fi
+
 # A request that lost the claim must not overwrite the winner's envelope.
 stale_result="$(psql -X -At -v ON_ERROR_STOP=1 -c \
   "select public.admin_replace_employee_invite_link('$operation_id', '$actor_id', '$loser', 'v1.synthetic-stale-loser')")"

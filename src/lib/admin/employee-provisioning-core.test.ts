@@ -186,3 +186,10 @@ test("redacts Supabase secret keys, JWTs, and URL credentials", () => {
   assert.match(result, /REDACTED/);
   assert.match(result, /JWT/);
 });
+
+test("treats rejected duplicate-email operations as terminal", () => {
+  assert.deepEqual(
+    transitionProvisioningOperation("pending", "rejected"),
+    { success: false, code: "INVALID_TRANSITION" },
+  );
+});

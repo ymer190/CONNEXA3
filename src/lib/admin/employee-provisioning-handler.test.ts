@@ -237,3 +237,22 @@ test("does not expose provisioner exceptions to the client", async () => {
   assert.equal(responseText.includes("database connection string"), false);
   assert.match(responseText, /PROVISIONING_UNAVAILABLE/);
 });
+
+test("maps an existing Auth email to a clear HTTP 409 response", async () => {
+  const { handler } = dependencies({
+    provision: async () => ({
+      kind: "failed",
+      code: "AUTH_EMAIL_ALREADY_REGISTERED",
+      operationId: "operation-1",
+    }),
+  });
+  const response = await handler(request());
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), {
+    success: false,
+    error: {
+      code: "AUTH_EMAIL_ALREADY_REGISTERED",
+      message: "Já existe uma conta Auth com este e-mail. Verifique o cadastro antes de tentar novamente.",
+    },
+  });
+});

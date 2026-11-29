@@ -1,5 +1,5 @@
--- Disposable PostgreSQL 17 fixture for the official Issue #92 migration.
--- Runs only in the ephemeral GitHub Actions PostgreSQL service; never connects to Supabase.
+-- Disposable PostgreSQL 17 fixture reproducing the official #97 audit chain
+-- required by the official Issue #92 migration. This runs only in ephemeral CI.
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin;
@@ -31,6 +31,7 @@ create table public.organization_members (
   organization_id uuid, user_id uuid, role text, status text
 );
 
+-- #97 migration 20261126005001: original central audit table and grants.
 create table public.administrative_audit_logs (
   id bigint generated always as identity primary key,
   actor_user_id uuid,
@@ -47,34 +48,34 @@ create table public.administrative_audit_logs (
   outcome text not null check (outcome in ('allowed', 'denied')),
   occurred_at timestamptz not null default now()
 );
-
 alter table public.administrative_audit_logs enable row level security;
-create policy administrative_audit_logs_deny_direct_access
+revoke all on public.administrative_audit_logs from anon, authenticated;
+revoke all on sequence public.administrative_audit_logs_id_seq from anon, authenticated;
+grant all on public.administrative_audit_logs to service_role;
+grant usage, select on sequence public.administrative_audit_logs_id_seq to service_role;
+
+-- #97 migration 20261126005334: exact policy name from the official migration.
+create policy administrative_audit_logs_no_direct_access
   on public.administrative_audit_logs for all to anon, authenticated
   using (false) with check (false);
-revoke all on public.administrative_audit_logs from public, anon, authenticated, service_role;
-grant insert on public.administrative_audit_logs to service_role;
-grant usage on sequence public.administrative_audit_logs_id_seq to service_role;
 
+-- #97 migration 20261126005949: append-only trigger and service_role hardening.
 create function public.prevent_audit_log_mutation()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = '' as $$
 begin
-  raise exception 'administrative audit log is append-only';
+  raise exception 'Administrative audit records are append-only'
+    using errcode = '42501';
 end;
 $$;
 create trigger administrative_audit_logs_append_only
   before update or delete on public.administrative_audit_logs
   for each row execute function public.prevent_audit_log_mutation();
-
-create function public.prevent_audit_log_truncate()
-returns trigger language plpgsql as $$
-begin
-  raise exception 'administrative audit log cannot be truncated';
-end;
-$$;
-create trigger administrative_audit_logs_prevent_truncate
+create trigger administrative_audit_logs_no_truncate
   before truncate on public.administrative_audit_logs
-  for each statement execute function public.prevent_audit_log_truncate();
+  for each statement execute function public.prevent_audit_log_mutation();
+revoke update, delete, truncate on public.administrative_audit_logs from service_role;
+revoke all on function public.prevent_audit_log_mutation()
+  from public, anon, authenticated, service_role;
 
 -- Controlled failure injection for atomicity testing; disabled by default.
 create function public.issue92_reject_employee_created_audit()

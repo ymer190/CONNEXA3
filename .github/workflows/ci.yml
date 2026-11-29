@@ -57,7 +57,8 @@ jobs:
 
       - name: Explain skipped issue 92 Auth identity integration test
         if: env.HAS_ISSUE_92_AUTH_FLOW_TEST_SECRETS != 'true'
-        run: echo "Issue 92 Auth identity integration test skipped: dedicated isolated Supabase CI URL and admin key are required."
+        run: |
+          echo "Issue 92 Auth identity integration test skipped: dedicated isolated Supabase CI URL and admin key are required."
 
       - name: Test issue 92 employee input and organization lookup
         run: >-

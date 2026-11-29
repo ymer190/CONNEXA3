@@ -23,7 +23,7 @@ create table private.employee_provisioning_operations (
   invite_reissue_claim_id uuid null,
   invite_reissue_claimed_at timestamptz null,
   status text not null default 'pending'
-    check (status in ('pending', 'completed', 'compensation_pending', 'compensated', 'manual_reconciliation_required')),
+    check (status in ('pending', 'completed', 'compensation_pending', 'compensated', 'manual_reconciliation_required', 'rejected')),
   phase text not null default 'claimed'
     check (phase in (
       'claimed',
@@ -33,7 +33,8 @@ create table private.employee_provisioning_operations (
       'completed',
       'compensation_pending',
       'compensated',
-      'manual_reconciliation_required'
+      'manual_reconciliation_required',
+      'rejected'
     )),
   -- Keep the immutable Auth ID as reconciliation evidence after safe compensation deletes the user.
   auth_user_id uuid null,
@@ -172,6 +173,12 @@ begin
   end if;
 
   if operation_row.payload_hash <> p_payload_hash then
+    return query select 'conflict', operation_row.id, operation_row.claim_id,
+                        operation_row.status;
+    return;
+  end if;
+
+  if operation_row.status = 'rejected' then
     return query select 'conflict', operation_row.id, operation_row.claim_id,
                         operation_row.status;
     return;
@@ -751,6 +758,39 @@ begin
 end;
 $$;
 
+create or replace function public.admin_reject_employee_provisioning(
+  p_operation_id uuid,
+  p_claim_id uuid,
+  p_failure_code text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare actor_id uuid := private.assert_employee_provisioning_admin();
+begin
+  if p_failure_code is distinct from 'email_already_registered' then
+    raise exception 'Unsupported provisioning rejection reason'
+      using errcode = '22023';
+  end if;
+
+  update private.employee_provisioning_operations op
+     set phase = 'rejected',
+         status = 'rejected',
+         failure_code = p_failure_code,
+         updated_at = now()
+   where op.id = p_operation_id
+     and op.actor_user_id = actor_id
+     and op.claim_id = p_claim_id
+     and op.status = 'pending'
+     and op.phase = 'auth_creation_started'
+     and op.auth_user_id is null;
+
+  return found;
+end;
+$$;
+
 create or replace function public.admin_mark_employee_provisioning_manual_reconciliation(
   p_operation_id uuid,
   p_claim_id uuid,
@@ -810,6 +850,8 @@ revoke all on function public.admin_mark_employee_compensated(uuid,uuid)
   from public, anon, authenticated, service_role;
 revoke all on function public.admin_complete_employee_provisioning(uuid,uuid)
   from public, anon, authenticated, service_role;
+revoke all on function public.admin_reject_employee_provisioning(uuid,uuid,text)
+  from public, anon, authenticated, service_role;
 revoke all on function public.admin_mark_employee_provisioning_manual_reconciliation(uuid,uuid,text)
   from public, anon, authenticated, service_role;
 
@@ -826,6 +868,7 @@ grant execute on function public.admin_replace_employee_invite_link(uuid,uuid,uu
 grant execute on function public.admin_mark_employee_compensation_pending(uuid,uuid) to authenticated;
 grant execute on function public.admin_mark_employee_compensated(uuid,uuid) to authenticated;
 grant execute on function public.admin_complete_employee_provisioning(uuid,uuid) to authenticated;
+grant execute on function public.admin_reject_employee_provisioning(uuid,uuid,text) to authenticated;
 grant execute on function public.admin_mark_employee_provisioning_manual_reconciliation(uuid,uuid,text) to authenticated;
 
 comment on column public.administrative_audit_logs.metadata is

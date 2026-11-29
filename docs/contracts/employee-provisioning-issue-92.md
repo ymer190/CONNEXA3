@@ -153,3 +153,11 @@ Até lá, manter a PR #152 Draft e limitar as alterações a código puro, teste
 - Corrigida a assertion de teste que esperava o código antigo `INVITE_NOT_CREATED`.
 - O SQL continua em rascunho documental; nenhuma migration foi aplicada e as RPCs ainda não existem na branch `main`.
 - O endpoint deve permanecer indisponível para provisionamento real até o SQL ser revisado/aprovado, a migration ser gerada/aplicada no DEV e as variáveis de criptografia serem configuradas.
+
+## 12. Correções de concorrência e duplicidade Auth (29/11/2026)
+
+- Reemissão de link adquire uma lease persistente por operação antes de chamar `generateLink()`. O claim é validado na recuperação do contexto e na RPC que substitui o envelope; a substituição e a auditoria central ocorrem na mesma transação.
+- A lease expira após 10 minutos para permitir recuperação de processo interrompido; falhas tratam de liberar somente o claim da própria solicitação. A RPC de claim/release/contexto/persistência é exclusiva de `service_role`.
+- E-mail já cadastrado no Supabase Auth é tratado como rejeição definitiva: a RPC autenticada, com ator e claim vinculados, transiciona a operação para `rejected` somente quando ainda está em `auth_creation_started` e sem `auth_user_id`. A API retorna HTTP 409; não cria perfil, vínculo ou convite.
+- `rejected` é estado terminal. Uma nova tentativa com a mesma chave de idempotência não retoma a operação rejeitada.
+- Testes de contrato SQL, orquestração e contrato HTTP cobrem esses comportamentos. A aprovação depende do CI no HEAD atualizado e de revisão do Tech Lead.

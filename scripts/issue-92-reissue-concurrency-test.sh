@@ -20,6 +20,11 @@ trap 'rm -rf "$workdir"' EXIT
 psql -X -v ON_ERROR_STOP=1 <<SQL
 insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data)
 values (
+  '$actor_id',
+  'issue-92-admin@example.invalid',
+  now(),
+  '{}'::jsonb
+), (
   '$auth_user_id',
   'issue-92-concurrency@example.invalid',
   null,

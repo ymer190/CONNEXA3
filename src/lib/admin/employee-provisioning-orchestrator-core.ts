@@ -38,6 +38,7 @@ export type AuthIdentityCreationResult =
       identityCreatedByOperation: boolean;
     }
   | { kind: "not_created" }
+  | { kind: "already_exists" }
   | { kind: "unknown" };
 
 export type InviteLinkGenerationResult =
@@ -55,6 +56,7 @@ export type EmployeeProvisioningResult =
       code:
         | "CLAIM_FAILED"
         | "AUTH_IDENTITY_NOT_CREATED"
+        | "AUTH_EMAIL_ALREADY_REGISTERED"
         | "AUTH_ID_PERSISTENCE_FAILED"
         | "DOMAIN_TRANSACTION_FAILED"
         | "COMPLETION_FAILED"
@@ -71,6 +73,7 @@ export type EmployeeProvisioningDependencies = {
    * without sending email. Do not use inviteUserByEmail here.
    */
   markAuthCreationStarted: (claim: ProvisioningClaim) => Promise<boolean>;
+  markAuthCreationRejected: (claim: ProvisioningClaim, reason: "email_already_registered") => Promise<boolean>;
   createAuthIdentityWithFirstAccessPending: (
     payload: EmployeeProvisioningPayload,
     claim: ProvisioningClaim,
@@ -187,6 +190,22 @@ export async function runEmployeeProvisioning(
       return { kind: "failed", code: "RECONCILIATION_MARKER_FAILED", operationId: claim.operationId };
     }
     return { kind: "manual_reconciliation_required", operationId: claim.operationId };
+  }
+
+  if (invite.kind === "already_exists") {
+    let rejected = false;
+    try {
+      rejected = await dependencies.markAuthCreationRejected(claim, "email_already_registered");
+    } catch {
+      rejected = false;
+    }
+    if (!rejected) {
+      if (!(await requireManualReconciliation(dependencies, claim, "auth_email_already_registered_state_failed"))) {
+        return { kind: "failed", code: "RECONCILIATION_MARKER_FAILED", operationId: claim.operationId };
+      }
+      return { kind: "manual_reconciliation_required", operationId: claim.operationId };
+    }
+    return { kind: "failed", code: "AUTH_EMAIL_ALREADY_REGISTERED", operationId: claim.operationId };
   }
 
   if (invite.kind === "not_created") {

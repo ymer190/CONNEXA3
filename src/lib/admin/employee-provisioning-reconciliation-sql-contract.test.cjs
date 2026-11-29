@@ -189,3 +189,19 @@ test("reissue token generation is protected by an expiring per-operation lease",
   assert.ok(reissueBody.includes("p_reissue_claim_id: reissueClaimId"));
   assert.ok(reissueBody.includes("admin_release_employee_invite_link_reissue"));
 });
+
+test("definitive duplicate Auth email rejection is terminal and actor/claim-bound", () => {
+  assert.match(sql, /status in \([^)]*'rejected'[^)]*\)/);
+  assert.match(sql, /'rejected'\s*\n\s*\)\)/);
+  const start = sql.indexOf("create or replace function public.admin_reject_employee_provisioning(");
+  const end = sql.indexOf("\\ncreate or replace function public.admin_mark_employee_provisioning_manual_reconciliation(", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const rpc = sql.slice(start, end);
+  assert.ok(rpc.includes("private.assert_employee_provisioning_admin()"));
+  assert.ok(rpc.includes("op.claim_id = p_claim_id"));
+  assert.ok(rpc.includes("op.phase = 'auth_creation_started'"));
+  assert.ok(rpc.includes("op.auth_user_id is null"));
+  assert.ok(rpc.includes("status = 'rejected'"));
+  assert.ok(sql.includes("grant execute on function public.admin_reject_employee_provisioning(uuid,uuid,text) to authenticated;"));
+});

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
 import { createAdminClient } from "@/lib/supabase/admin";
 import { encryptProvisioningInviteLink } from "./employee-provisioning-invite-link-crypto";
 import { decryptProvisioningEmail } from "./employee-provisioning-email-crypto";
@@ -172,76 +174,104 @@ export async function reissueEmployeeFirstAccessLink(
   actorUserId: string,
 ): Promise<string | null> {
   const admin = createAdminClient();
-  const { data: contextData, error: contextError } = await admin.rpc(
-    "admin_get_employee_provisioning_reissue_context",
+  const reissueClaimId = randomUUID();
+  const { data: claimed, error: claimError } = await admin.rpc(
+    "admin_claim_employee_invite_link_reissue",
     {
       p_operation_id: operationId,
       p_actor_user_id: actorUserId,
+      p_reissue_claim_id: reissueClaimId,
     },
   );
-  if (contextError) throw new Error("First-access link reissue is unavailable.");
-
-  const contextRow = Array.isArray(contextData) ? contextData[0] : contextData;
-  if (
-    typeof contextRow !== "object" ||
-    contextRow === null ||
-    typeof (contextRow as { auth_user_id?: unknown }).auth_user_id !== "string" ||
-    typeof (contextRow as { email_envelope?: unknown }).email_envelope !== "string"
-  ) {
-    return null;
+  if (claimError || !(claimed === true || (Array.isArray(claimed) && claimed[0] === true))) {
+    throw new Error("First-access link reissue is already running or unavailable.");
   }
 
-  const authUserId = (contextRow as { auth_user_id: string }).auth_user_id;
-  const email = decryptProvisioningEmail(
-    (contextRow as { email_envelope: string }).email_envelope,
-  );
-  const { data: current, error: lookupError } =
-    await admin.auth.admin.getUserById(authUserId);
-  if (lookupError || !current.user) return null;
-  if (
-    current.user.email !== email ||
-    current.user.email_confirmed_at !== null ||
-    !hasProvisioningMetadata(current.user.app_metadata, operationId)
-  ) {
-    return null;
-  }
+  let persistedSuccessfully = false;
+  try {
+    const { data: contextData, error: contextError } = await admin.rpc(
+      "admin_get_employee_provisioning_reissue_context",
+      {
+        p_operation_id: operationId,
+        p_actor_user_id: actorUserId,
+        p_reissue_claim_id: reissueClaimId,
+      },
+    );
+    if (contextError) throw new Error("First-access link reissue is unavailable.");
 
-  const { data, error } = await admin.auth.admin.generateLink({
-    type: "invite",
-    email,
-  });
-  if (error) throw new Error("Supabase Auth could not reissue the invite link.");
-  if (
-    data.user?.id !== authUserId ||
-    !hasProvisioningMetadata(data.user.app_metadata, operationId)
-  ) {
-    throw new Error("Supabase Auth returned an unexpected identity.");
-  }
+    const contextRow = Array.isArray(contextData) ? contextData[0] : contextData;
+    if (
+      typeof contextRow !== "object" ||
+      contextRow === null ||
+      typeof (contextRow as { auth_user_id?: unknown }).auth_user_id !== "string" ||
+      typeof (contextRow as { email_envelope?: unknown }).email_envelope !== "string"
+    ) {
+      return null;
+    }
 
-  const actionLink = data.properties?.action_link;
-  if (typeof actionLink !== "string") {
-    throw new Error("Supabase Auth did not return an invite link.");
-  }
+    const authUserId = (contextRow as { auth_user_id: string }).auth_user_id;
+    const email = decryptProvisioningEmail(
+      (contextRow as { email_envelope: string }).email_envelope,
+    );
+    const { data: current, error: lookupError } =
+      await admin.auth.admin.getUserById(authUserId);
+    if (lookupError || !current.user) return null;
+    if (
+      current.user.email !== email ||
+      current.user.email_confirmed_at !== null ||
+      !hasProvisioningMetadata(current.user.app_metadata, operationId)
+    ) {
+      return null;
+    }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const appUrl = process.env.APP_URL;
-  if (!supabaseUrl || !appUrl) {
-    throw new Error("First-access link configuration is unavailable.");
-  }
-  const adapted = buildFirstAccessInviteUrl({ actionLink, supabaseUrl, appUrl });
-  if (!adapted.success) throw new Error("First-access link is invalid.");
+    const { data, error } = await admin.auth.admin.generateLink({
+      type: "invite",
+      email,
+    });
+    if (error) throw new Error("Supabase Auth could not reissue the invite link.");
+    if (
+      data.user?.id !== authUserId ||
+      !hasProvisioningMetadata(data.user.app_metadata, operationId)
+    ) {
+      throw new Error("Supabase Auth returned an unexpected identity.");
+    }
 
-  const { data: persisted, error: persistError } = await admin.rpc(
-    "admin_replace_employee_invite_link",
-    {
-      p_operation_id: operationId,
-      p_actor_user_id: actorUserId,
-      p_invite_link_envelope: encryptProvisioningInviteLink(adapted.url),
-    },
-  );
-  if (persistError || !(persisted === true || (Array.isArray(persisted) && persisted[0] === true))) {
-    throw new Error("First-access link reissue could not be persisted.");
-  }
+    const actionLink = data.properties?.action_link;
+    if (typeof actionLink !== "string") {
+      throw new Error("Supabase Auth did not return an invite link.");
+    }
 
-  return adapted.url;
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const appUrl = process.env.APP_URL;
+    if (!supabaseUrl || !appUrl) {
+      throw new Error("First-access link configuration is unavailable.");
+    }
+    const adapted = buildFirstAccessInviteUrl({ actionLink, supabaseUrl, appUrl });
+    if (!adapted.success) throw new Error("First-access link is invalid.");
+
+    const { data: persisted, error: persistError } = await admin.rpc(
+      "admin_replace_employee_invite_link",
+      {
+        p_operation_id: operationId,
+        p_actor_user_id: actorUserId,
+        p_reissue_claim_id: reissueClaimId,
+        p_invite_link_envelope: encryptProvisioningInviteLink(adapted.url),
+      },
+    );
+    if (persistError || !(persisted === true || (Array.isArray(persisted) && persisted[0] === true))) {
+      throw new Error("First-access link reissue could not be persisted.");
+    }
+
+    persistedSuccessfully = true;
+    return adapted.url;
+  } finally {
+    // A successful persistence clears the lease atomically. On any failure,
+    // release only this request's claim; the SQL lease also expires after 10m.
+    if (!persistedSuccessfully) {
+      await admin.rpc("admin_release_employee_invite_link_reissue", {
+        p_operation_id: operationId,
+        p_reissue_claim_id: reissueClaimId,
+      });
+    }
+  }
 }

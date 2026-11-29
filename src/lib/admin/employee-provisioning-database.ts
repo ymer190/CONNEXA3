@@ -33,6 +33,7 @@ const VALID_STATUSES = new Set<ProvisioningStatus>([
   "compensation_pending",
   "compensated",
   "manual_reconciliation_required",
+  "rejected",
 ]);
 
 function firstRow(value: unknown): ClaimRow | null {
@@ -127,6 +128,17 @@ export function createEmployeeProvisioningDatabase(client: EmployeeProvisioningR
       return callBooleanRpc(client, "admin_mark_employee_auth_creation_started", {
         p_operation_id: claim.operationId,
         p_claim_id: claim.claimId,
+      });
+    },
+
+    markAuthCreationRejected(
+      claim: ProvisioningClaim,
+      reason: "email_already_registered",
+    ): Promise<boolean> {
+      return callBooleanRpc(client, "admin_reject_employee_provisioning", {
+        p_operation_id: claim.operationId,
+        p_claim_id: claim.claimId,
+        p_failure_code: reason,
       });
     },
 

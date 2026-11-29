@@ -76,3 +76,18 @@ $;
 create trigger administrative_audit_logs_prevent_truncate
   before truncate on public.administrative_audit_logs
   for each statement execute function public.prevent_audit_log_truncate();
+
+-- Controlled failure injection for the atomicity test; disabled by default.
+create function public.issue92_reject_employee_created_audit()
+returns trigger language plpgsql as $$
+begin
+  if new.action = 'employee.created'
+     and current_setting('connexa.reject_employee_created_audit', true) = 'true' then
+    raise exception 'synthetic audit sink failure';
+  end if;
+  return new;
+end;
+$$;
+create trigger issue92_reject_employee_created_audit
+  before insert on public.administrative_audit_logs
+  for each row execute function public.issue92_reject_employee_created_audit();

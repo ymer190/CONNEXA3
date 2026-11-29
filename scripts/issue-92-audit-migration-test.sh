@@ -157,28 +157,14 @@ begin
     raise exception 'Profile, membership and employee.created audit were not committed together';
   end if;
 
-  create function public.issue92_reject_employee_created_audit()
-  returns trigger language plpgsql as $reject$
-  begin
-    if new.action = 'employee.created' then
-      raise exception 'synthetic audit sink failure';
-    end if;
-    return new;
-  end;
-  $reject$;
-  create trigger issue92_reject_employee_created_audit
-    before insert on public.administrative_audit_logs
-    for each row execute function public.issue92_reject_employee_created_audit();
-
+  perform set_config('connexa.reject_employee_created_audit','true',true);
   begin
     perform public.admin_commit_employee_provisioning(op_fail,claim_fail,employee_fail,'Must rollback',org);
   exception when others then
     failed := true;
   end;
+  perform set_config('connexa.reject_employee_created_audit','false',true);
   if not failed then raise exception 'Synthetic audit failure did not abort provisioning'; end if;
-
-  drop trigger issue92_reject_employee_created_audit on public.administrative_audit_logs;
-  drop function public.issue92_reject_employee_created_audit();
 
   if exists (select 1 from public.profiles where id = employee_fail)
      or exists (select 1 from public.organization_members where user_id = employee_fail)

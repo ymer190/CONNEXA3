@@ -10,11 +10,18 @@ if (!url || !key) {
 }
 
 const parsedUrl = new URL(url);
-if (
-  parsedUrl.hostname.includes("dzsacdtolxrqgwlekzdg") ||
-  parsedUrl.hostname.includes("uwrzrwwzkurjdhxituwq")
-) {
-  throw new Error("Refusing to run the Auth flow test against shared DEV or Production.");
+const isSharedDev = parsedUrl.hostname === "dzsacdtolxrqgwlekzdg.supabase.co";
+const isProduction = parsedUrl.hostname === "uwrzrwwzkurjdhxituwq.supabase.co";
+const allowSharedDev = process.env.ALLOW_SHARED_DEV_AUTH_TEST === "true";
+
+if (isProduction) {
+  throw new Error("Refusing to run the Auth flow test against Production.");
+}
+if (isSharedDev && !allowSharedDev) {
+  throw new Error("Shared DEV requires the explicit ALLOW_SHARED_DEV_AUTH_TEST=true opt-in.");
+}
+if (allowSharedDev && !isSharedDev) {
+  throw new Error("The DEV opt-in only permits the exact connexa-dev Supabase hostname.");
 }
 
 const supabase = createClient(url, key, {

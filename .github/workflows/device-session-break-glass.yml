@@ -27,34 +27,27 @@ jobs:
     steps:
       - name: Approve pending administrator device through audited DEV RPC
         env:
-          SUPABASE_URL: \${{ secrets.CONNEXA_DEV_SUPABASE_URL }}
-          SERVICE_ROLE_KEY: \${{ secrets.CONNEXA_DEV_SERVICE_ROLE_KEY }}
-          DEVICE_ID: \${{ inputs.device_id }}
-          TICKET_REFERENCE: \${{ inputs.ticket_reference }}
-          JUSTIFICATION: \${{ inputs.justification }}
-          OPERATOR_LOGIN: \${{ github.actor }}
-          OPERATOR_AUDIT_REFERENCE: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}
+          SUPABASE_URL: ${{ secrets.CONNEXA_DEV_SUPABASE_URL }}
+          SERVICE_ROLE_KEY: ${{ secrets.CONNEXA_DEV_SERVICE_ROLE_KEY }}
+          DEVICE_ID: ${{ inputs.device_id }}
+          TICKET_REFERENCE: ${{ inputs.ticket_reference }}
+          JUSTIFICATION: ${{ inputs.justification }}
+          OPERATOR_LOGIN: ${{ github.actor }}
+          OPERATOR_AUDIT_REFERENCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           node --input-type=module <<'NODE'
-          const {
-            SUPABASE_URL,
-            SERVICE_ROLE_KEY,
-            DEVICE_ID,
-            TICKET_REFERENCE,
-            JUSTIFICATION,
-            OPERATOR_LOGIN,
-            OPERATOR_AUDIT_REFERENCE,
-          } = process.env;
+          const { SUPABASE_URL, SERVICE_ROLE_KEY, DEVICE_ID, TICKET_REFERENCE, JUSTIFICATION, OPERATOR_LOGIN, OPERATOR_AUDIT_REFERENCE } = process.env;
           if (!SUPABASE_URL || !SERVICE_ROLE_KEY) throw new Error("Protected DEV environment secrets are not configured");
           if (!/^[0-9a-f-]{36}$/i.test(DEVICE_ID || "")) throw new Error("device_id must be a UUID");
-          if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(TICKET_REFERENCE || "")) throw new Error("Invalid ticket reference");
+          if (!/^[A-Za-z0-9#][A-Za-z0-9._/#-]{0,79}$/.test(TICKET_REFERENCE || "")) throw new Error("Invalid ticket reference");
           if (!/^[A-Za-z0-9-]{1,39}$/.test(OPERATOR_LOGIN || "")) throw new Error("Invalid GitHub operator");
           if (!JUSTIFICATION || JUSTIFICATION.trim().length < 3 || JUSTIFICATION.length > 500) throw new Error("Invalid justification");
-          const response = await fetch(\`\${SUPABASE_URL.replace(/\\/$/, "")}/rest/v1/rpc/bootstrap_approve_admin_device\`, {
+          const endpoint = SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/bootstrap_approve_admin_device";
+          const response = await fetch(endpoint, {
             method: "POST",
             headers: {
               apikey: SERVICE_ROLE_KEY,
-              Authorization: \`Bearer \${SERVICE_ROLE_KEY}\`,
+              Authorization: "Bearer " + SERVICE_ROLE_KEY,
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
@@ -68,7 +61,7 @@ jobs:
           });
           if (!response.ok) {
             const detail = await response.text();
-            throw new Error(\`Bootstrap RPC failed with HTTP \${response.status}: \${detail}\`);
+            throw new Error("Bootstrap RPC failed with HTTP " + response.status + ": " + detail);
           }
-          console.log(\`Bootstrap completed. Operator evidence: \${OPERATOR_AUDIT_REFERENCE}\`);
+          console.log("Bootstrap completed. Operator evidence: " + OPERATOR_AUDIT_REFERENCE);
           NODE

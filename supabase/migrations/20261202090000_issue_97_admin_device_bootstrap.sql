@@ -24,9 +24,16 @@ begin
   end if;
 
   if p_device_id is null
-     or p_ticket_reference is null or p_ticket_reference !~ '^[A-Za-z0-9#][A-Za-z0-9._/#-]{0,79}
-     or p_operator_login is null or p_operator_login !~ '^[A-Za-z0-9-]{1,39}
-     or p_operator_audit_reference is null or p_operator_audit_reference !~ '^https://github[.]com/.+/actions/runs/[0-9]+
+     or p_ticket_reference is null
+     or length(btrim(p_ticket_reference)) not between 1 and 80
+     or p_ticket_reference !~ '^[A-Za-z0-9#]'
+     or p_ticket_reference ~ '[^A-Za-z0-9._/#-]'
+     or p_operator_login is null
+     or length(p_operator_login) not between 1 and 39
+     or p_operator_login ~ '[^A-Za-z0-9-]'
+     or p_operator_audit_reference is null
+     or p_operator_audit_reference not like 'https://github.com/%/actions/runs/%'
+     or right(p_operator_audit_reference, 1) !~ '[0-9]'
      or nullif(btrim(p_justification), '') is null
      or length(p_justification) > 500 then
     raise exception 'Valid device, ticket, operator and justification are required'

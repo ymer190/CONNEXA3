@@ -68,3 +68,44 @@ test("revoked or invalid device credentials require a fresh login", () => {
   assert.match(loginForm, /enrollment\.status === 409/);
   assert.match(loginForm, /Entre novamente para cadastrá-lo como um novo dispositivo/);
 });
+
+
+const bootstrapMigration = fs.readFileSync(
+  path.join(root, "supabase/migrations/20261202090000_issue_97_admin_device_bootstrap.sql"),
+  "utf8",
+);
+const breakGlassWorkflow = fs.readFileSync(
+  path.join(root, ".github/workflows/device-session-break-glass.yml"),
+  "utf8",
+);
+const pendingPage = fs.readFileSync(
+  path.join(root, "src/app/dispositivo-pendente/page.tsx"),
+  "utf8",
+);
+
+test("break-glass RPC is restricted to service_role and a pending platform-admin device", () => {
+  assert.match(bootstrapMigration, /auth\\.jwt\\(\\)\\s*->>\\s*'role'.*service_role/s);
+  assert.match(bootstrapMigration, /pu\\.role\\s*=\\s*'platform_admin'/);
+  assert.match(bootstrapMigration, /d\\.status\\s*=\\s*'pending'/);
+  assert.match(bootstrapMigration, /device\\.bootstrap_approve/);
+  assert.match(bootstrapMigration, /ticket_reference/);
+  assert.match(bootstrapMigration, /grant execute .*to service_role/is);
+  assert.match(bootstrapMigration, /from public, anon, authenticated, service_role/);
+  assert.match(bootstrapMigration, /authorized administrator session already exists/);
+  assert.match(bootstrapMigration, /auth\\.sessions/);
+});
+
+test("break-glass workflow records the GitHub operator and requires protected DEV secrets", () => {
+  assert.match(breakGlassWorkflow, /environment: device-session-break-glass/);
+  assert.match(breakGlassWorkflow, /CONNEXA_DEV_SERVICE_ROLE_KEY/);
+  assert.match(breakGlassWorkflow, /OPERATOR_LOGIN: \\$\\{\\{ github\\.actor \\}\\}/);
+  assert.match(breakGlassWorkflow, /p_operator_login: OPERATOR_LOGIN/);
+  assert.match(breakGlassWorkflow, /p_ticket_reference: TICKET_REFERENCE/);
+  assert.match(breakGlassWorkflow, /p_operator_audit_reference: OPERATOR_AUDIT_REFERENCE/);
+});
+
+test("pending-device page exposes only the device UUID, never the device secret", () => {
+  assert.match(pendingPage, /cookies\\(\\)/);
+  assert.match(pendingPage, /connexa-device-id/);
+  assert.doesNotMatch(pendingPage, /connexa-device-secret/);
+});

@@ -1,0 +1,96 @@
+@startuml
+title CONNEXA3 — Sistema de Comunicação Corporativa\nDiagrama de Casos de Uso
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam actorStyle awesome
+skinparam usecase {
+  BackgroundColor #EAF2FF
+  BorderColor #2563EB
+}
+skinparam package {
+  BackgroundColor #F7F9FC
+  BorderColor #94A3B8
+}
+
+actor "Administrador de TI" as Admin
+actor "Colaborador" as Colab
+
+rectangle "CONNEXA3 — Sistema de Comunicação Corporativa" {
+  package "Casos de uso administrativos" {
+    usecase "Realizar login administrativo" as UC_AdminLogin
+    usecase "Gerenciar colaboradores" as UC_ManageUsers
+    usecase "Criar contas de usuários" as UC_CreateUsers
+    usecase "Bloquear usuários" as UC_BlockUsers
+    usecase "Desativar e reativar usuários" as UC_ActivateUsers
+    usecase "Gerenciar departamentos e setores" as UC_Departments
+    usecase "Gerenciar grupos" as UC_Groups
+    usecase "Gerenciar permissões de acesso" as UC_Permissions
+    usecase "Gerenciar dispositivos autorizados" as UC_Devices
+    usecase "Consultar registros de auditoria" as UC_Audit
+    usecase "Consultar conversas de colaboradores\n(mediante necessidade administrativa justificada)" as UC_ConsultChats
+    usecase "Registrar consultas administrativas\npara auditoria" as UC_LogConsult
+  }
+
+  package "Casos de uso de comunicação" {
+    usecase "Realizar login" as UC_Login
+    usecase "Visualizar conversas" as UC_ViewChats
+    usecase "Enviar mensagem individual" as UC_SendMessage
+    usecase "Enviar arquivos e documentos" as UC_Files
+    usecase "Enviar imagens" as UC_Images
+    usecase "Enviar áudios" as UC_Audios
+    usecase "Receber mensagens" as UC_Receive
+    usecase "Criar grupo de conversa" as UC_CreateGroup
+    usecase "Participar de conversas em grupo" as UC_GroupChat
+    usecase "Consultar histórico de conversas" as UC_History
+    usecase "Visualizar perfil e informações de usuários" as UC_Profile
+    usecase "Encerrar sessão" as UC_Logout
+  }
+}
+
+Admin -- UC_AdminLogin
+Admin -- UC_ManageUsers
+Admin -- UC_CreateUsers
+Admin -- UC_BlockUsers
+Admin -- UC_ActivateUsers
+Admin -- UC_Departments
+Admin -- UC_Groups
+Admin -- UC_Permissions
+Admin -- UC_Devices
+Admin -- UC_Audit
+Admin -- UC_ConsultChats
+UC_ConsultChats ..> UC_LogConsult : <<include>>
+
+Colab -- UC_Login
+Colab -- UC_ViewChats
+Colab -- UC_SendMessage
+Colab -- UC_Files
+Colab -- UC_Images
+Colab -- UC_Audios
+Colab -- UC_Receive
+Colab -- UC_CreateGroup
+Colab -- UC_GroupChat
+Colab -- UC_History
+Colab -- UC_Profile
+Colab -- UC_Logout
+
+UC_Files ..> UC_SendMessage : <<extend>>
+UC_Images ..> UC_SendMessage : <<extend>>
+UC_Audios ..> UC_SendMessage : <<extend>>
+
+note bottom of UC_CreateUsers
+  Não existe autorregistro:
+  contas são criadas pelo Administrador de TI.
+end note
+
+note bottom of UC_ConsultChats
+  Consulta administrativa exige justificativa
+  e registro de auditoria. Não há notificação
+  individual obrigatória no momento da consulta.
+end note
+
+note bottom of UC_Devices
+  As funcionalidades exigem autenticação e o acesso
+  respeita permissões e dispositivos autorizados.
+end note
+@enduml

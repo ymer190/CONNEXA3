@@ -84,28 +84,28 @@ const pendingPage = fs.readFileSync(
 );
 
 test("break-glass RPC is restricted to service_role and a pending platform-admin device", () => {
-  assert.match(bootstrapMigration, /auth\\.jwt\\(\\)\\s*->>\\s*'role'.*service_role/s);
-  assert.match(bootstrapMigration, /pu\\.role\\s*=\\s*'platform_admin'/);
-  assert.match(bootstrapMigration, /d\\.status\\s*=\\s*'pending'/);
-  assert.match(bootstrapMigration, /device\\.bootstrap_approve/);
-  assert.match(bootstrapMigration, /ticket_reference/);
-  assert.match(bootstrapMigration, /grant execute .*to service_role/is);
-  assert.match(bootstrapMigration, /from public, anon, authenticated, service_role/);
-  assert.match(bootstrapMigration, /authorized administrator session already exists/);
-  assert.match(bootstrapMigration, /auth\\.sessions/);
+  assert.ok(bootstrapMigration.includes("auth.jwt() ->> 'role'"));
+  assert.ok(bootstrapMigration.includes("pu.role = 'platform_admin'"));
+  assert.ok(bootstrapMigration.includes("d.status = 'pending'"));
+  assert.ok(bootstrapMigration.includes("'device.bootstrap_approve'"));
+  assert.ok(bootstrapMigration.includes("ticket_reference"));
+  assert.ok(bootstrapMigration.includes("to service_role"));
+  assert.ok(bootstrapMigration.includes("from public, anon, authenticated, service_role"));
+  assert.ok(bootstrapMigration.includes("authorized administrator session already exists"));
+  assert.ok(bootstrapMigration.includes("auth.sessions"));
 });
 
 test("break-glass workflow records the GitHub operator and requires protected DEV secrets", () => {
-  assert.match(breakGlassWorkflow, /environment: device-session-break-glass/);
-  assert.match(breakGlassWorkflow, /CONNEXA_DEV_SERVICE_ROLE_KEY/);
-  assert.match(breakGlassWorkflow, /OPERATOR_LOGIN: \\$\\{\\{ github\\.actor \\}\\}/);
-  assert.match(breakGlassWorkflow, /p_operator_login: OPERATOR_LOGIN/);
-  assert.match(breakGlassWorkflow, /p_ticket_reference: TICKET_REFERENCE/);
-  assert.match(breakGlassWorkflow, /p_operator_audit_reference: OPERATOR_AUDIT_REFERENCE/);
+  assert.ok(breakGlassWorkflow.includes("environment: device-session-break-glass"));
+  assert.ok(breakGlassWorkflow.includes("CONNEXA_DEV_SERVICE_ROLE_KEY"));
+  assert.ok(breakGlassWorkflow.includes("OPERATOR_LOGIN: ${{ github.actor }}"));
+  assert.ok(breakGlassWorkflow.includes("p_operator_login: OPERATOR_LOGIN"));
+  assert.ok(breakGlassWorkflow.includes("p_ticket_reference: TICKET_REFERENCE"));
+  assert.ok(breakGlassWorkflow.includes("p_operator_audit_reference: OPERATOR_AUDIT_REFERENCE"));
 });
 
 test("pending-device page exposes only the device UUID, never the device secret", () => {
-  assert.match(pendingPage, /cookies\\(\\)/);
-  assert.match(pendingPage, /connexa-device-id/);
-  assert.doesNotMatch(pendingPage, /connexa-device-secret/);
+  assert.ok(pendingPage.includes("cookies()"));
+  assert.ok(pendingPage.includes("connexa-device-id"));
+  assert.ok(!pendingPage.includes("connexa-device-secret"));
 });

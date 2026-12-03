@@ -33,18 +33,70 @@ jobs:
           TICKET_REFERENCE: ${{ inputs.ticket_reference }}
           JUSTIFICATION: ${{ inputs.justification }}
           OPERATOR_LOGIN: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           OPERATOR_AUDIT_REFERENCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           node --input-type=module <<'NODE'
-          const { SUPABASE_URL, SERVICE_ROLE_KEY, DEVICE_ID, TICKET_REFERENCE, JUSTIFICATION, OPERATOR_LOGIN, OPERATOR_AUDIT_REFERENCE } = process.env;
-          if (!SUPABASE_URL || !SERVICE_ROLE_KEY) throw new Error("Protected DEV environment secrets are not configured");
-          if (!/^[0-9a-f-]{36}$/i.test(DEVICE_ID || "")) throw new Error("device_id must be a UUID");
-          if (!/^[A-Za-z0-9#][A-Za-z0-9._/#-]{0,79}$/.test(TICKET_REFERENCE || "")) throw new Error("Invalid ticket reference");
-          if (!/^[A-Za-z0-9-]{1,39}$/.test(OPERATOR_LOGIN || "")) throw new Error("Invalid GitHub operator");
-          if (!JUSTIFICATION || JUSTIFICATION.trim().length < 3 || JUSTIFICATION.length > 500) throw new Error("Invalid justification");
-          const endpoint = SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/bootstrap_approve_admin_device";
+          const {
+            SUPABASE_URL,
+            SERVICE_ROLE_KEY,
+            DEVICE_ID,
+            TICKET_REFERENCE,
+            JUSTIFICATION,
+            OPERATOR_LOGIN,
+            TRIGGERING_ACTOR,
+            RUN_ATTEMPT,
+            OPERATOR_AUDIT_REFERENCE,
+          } = process.env;
+
+          if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
+            throw new Error("Protected DEV environment secrets are not configured");
+          }
+
+          const expectedDevOrigin = "https://dzsacdtolxrqgwlekzdg.supabase.co";
+          let configuredUrl;
+          try {
+            configuredUrl = new URL(SUPABASE_URL);
+          } catch {
+            throw new Error("CONNEXA_DEV_SUPABASE_URL must be a valid URL");
+          }
+          if (
+            configuredUrl.origin !== expectedDevOrigin ||
+            configuredUrl.protocol !== "https:" ||
+            configuredUrl.username ||
+            configuredUrl.password ||
+            configuredUrl.port ||
+            configuredUrl.pathname !== "/" ||
+            configuredUrl.search ||
+            configuredUrl.hash
+          ) {
+            throw new Error("Refusing break-glass execution: destination must be the exact connexa-dev project URL");
+          }
+
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(DEVICE_ID || "")) {
+            throw new Error("device_id must be a UUID");
+          }
+          if (!/^[A-Za-z0-9#][A-Za-z0-9._/#-]{0,79}$/.test(TICKET_REFERENCE || "")) {
+            throw new Error("Invalid ticket reference");
+          }
+          if (!/^[A-Za-z0-9-]{1,39}$/.test(OPERATOR_LOGIN || "")) {
+            throw new Error("Invalid original GitHub operator");
+          }
+          if (!/^[A-Za-z0-9-]{1,39}$/.test(TRIGGERING_ACTOR || "")) {
+            throw new Error("Invalid triggering GitHub actor");
+          }
+          if (!/^[1-9][0-9]*$/.test(RUN_ATTEMPT || "")) {
+            throw new Error("Invalid GitHub run attempt");
+          }
+          if (!JUSTIFICATION || JUSTIFICATION.trim().length < 3 || JUSTIFICATION.length > 500) {
+            throw new Error("Invalid justification");
+          }
+
+          const endpoint = expectedDevOrigin + "/rest/v1/rpc/bootstrap_approve_admin_device";
           const response = await fetch(endpoint, {
             method: "POST",
+            redirect: "error",
             headers: {
               apikey: SERVICE_ROLE_KEY,
               Authorization: "Bearer " + SERVICE_ROLE_KEY,
@@ -56,9 +108,12 @@ jobs:
               p_justification: JUSTIFICATION,
               p_operator_audit_reference: OPERATOR_AUDIT_REFERENCE,
               p_operator_login: OPERATOR_LOGIN,
+              p_triggering_actor: TRIGGERING_ACTOR,
+              p_run_attempt: Number(RUN_ATTEMPT),
             }),
             cache: "no-store",
           });
+
           if (!response.ok) {
             const detail = await response.text();
             throw new Error("Bootstrap RPC failed with HTTP " + response.status + ": " + detail);

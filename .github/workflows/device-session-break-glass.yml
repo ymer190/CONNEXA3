@@ -16,7 +16,8 @@ on:
         required: true
         type: string
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   bootstrap:
@@ -25,9 +26,18 @@ jobs:
     environment: device-session-break-glass
     timeout-minutes: 5
     steps:
+      - name: Checkout workflow code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Validate exact DEV destination before exposing privileged credentials
+        env:
+          CONNEXA_DEV_SUPABASE_URL: ${{ secrets.CONNEXA_DEV_SUPABASE_URL }}
+        run: node scripts/assert-break-glass-dev-target.cjs
+
       - name: Approve pending administrator device through audited DEV RPC
         env:
-          SUPABASE_URL: ${{ secrets.CONNEXA_DEV_SUPABASE_URL }}
           SERVICE_ROLE_KEY: ${{ secrets.CONNEXA_DEV_SERVICE_ROLE_KEY }}
           DEVICE_ID: ${{ inputs.device_id }}
           TICKET_REFERENCE: ${{ inputs.ticket_reference }}
@@ -39,7 +49,6 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           const {
-            SUPABASE_URL,
             SERVICE_ROLE_KEY,
             DEVICE_ID,
             TICKET_REFERENCE,
@@ -50,30 +59,9 @@ jobs:
             OPERATOR_AUDIT_REFERENCE,
           } = process.env;
 
-          if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
-            throw new Error("Protected DEV environment secrets are not configured");
+          if (!SERVICE_ROLE_KEY) {
+            throw new Error("Protected DEV service-role secret is not configured");
           }
-
-          const expectedDevOrigin = "https://dzsacdtolxrqgwlekzdg.supabase.co";
-          let configuredUrl;
-          try {
-            configuredUrl = new URL(SUPABASE_URL);
-          } catch {
-            throw new Error("CONNEXA_DEV_SUPABASE_URL must be a valid URL");
-          }
-          if (
-            configuredUrl.origin !== expectedDevOrigin ||
-            configuredUrl.protocol !== "https:" ||
-            configuredUrl.username ||
-            configuredUrl.password ||
-            configuredUrl.port ||
-            configuredUrl.pathname !== "/" ||
-            configuredUrl.search ||
-            configuredUrl.hash
-          ) {
-            throw new Error("Refusing break-glass execution: destination must be the exact connexa-dev project URL");
-          }
-
           if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(DEVICE_ID || "")) {
             throw new Error("device_id must be a UUID");
           }
@@ -93,7 +81,7 @@ jobs:
             throw new Error("Invalid justification");
           }
 
-          const endpoint = expectedDevOrigin + "/rest/v1/rpc/bootstrap_approve_admin_device";
+          const endpoint = "https://dzsacdtolxrqgwlekzdg.supabase.co/rest/v1/rpc/bootstrap_approve_admin_device";
           const response = await fetch(endpoint, {
             method: "POST",
             redirect: "error",

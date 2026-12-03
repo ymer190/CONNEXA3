@@ -7,7 +7,9 @@ create or replace function public.bootstrap_approve_admin_device(
   p_ticket_reference text,
   p_justification text,
   p_operator_audit_reference text,
-  p_operator_login text
+  p_operator_login text,
+  p_triggering_actor text,
+  p_run_attempt integer
 )
 returns void
 language plpgsql
@@ -31,12 +33,17 @@ begin
      or p_operator_login is null
      or length(p_operator_login) not between 1 and 39
      or p_operator_login ~ '[^A-Za-z0-9-]'
+     or p_triggering_actor is null
+     or length(p_triggering_actor) not between 1 and 39
+     or p_triggering_actor ~ '[^A-Za-z0-9-]'
+     or p_run_attempt is null
+     or p_run_attempt < 1
      or p_operator_audit_reference is null
      or p_operator_audit_reference not like 'https://github.com/%/actions/runs/%'
      or right(p_operator_audit_reference, 1) !~ '[0-9]'
      or nullif(btrim(p_justification), '') is null
      or length(p_justification) > 500 then
-    raise exception 'Valid device, ticket, operator and justification are required'
+    raise exception 'Valid device, ticket, operator, run attempt and justification are required'
       using errcode = '22023';
   end if;
 
@@ -107,8 +114,10 @@ begin
 
   v_audit_justification := left(
     format(
-      'Break-glass operator=%s; evidence=%s; reason=%s',
+      'Break-glass actor=%s; triggering_actor=%s; run_attempt=%s; evidence=%s; reason=%s',
       p_operator_login,
+      p_triggering_actor,
+      p_run_attempt,
       p_operator_audit_reference,
       btrim(p_justification)
     ),
@@ -127,10 +136,10 @@ begin
 end;
 $$;
 
-revoke all on function public.bootstrap_approve_admin_device(uuid, text, text, text, text)
+revoke all on function public.bootstrap_approve_admin_device(uuid, text, text, text, text, text, integer)
   from public, anon, authenticated, service_role;
-grant execute on function public.bootstrap_approve_admin_device(uuid, text, text, text, text)
+grant execute on function public.bootstrap_approve_admin_device(uuid, text, text, text, text, text, integer)
   to service_role;
 
-comment on function public.bootstrap_approve_admin_device(uuid, text, text, text, text) is
-  'Issue #97: controlled recovery approval for a pending device owned by an existing platform_admin; service_role workflow only; records GitHub operator, ticket and run evidence.';
+comment on function public.bootstrap_approve_admin_device(uuid, text, text, text, text, text, integer) is
+  'Issue #97: controlled recovery approval for a pending device owned by an existing platform_admin; service_role workflow only; records original actor, triggering actor, run attempt, ticket and run evidence.';

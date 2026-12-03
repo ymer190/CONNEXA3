@@ -51,7 +51,6 @@ test("advanced SQA migrations are excluded from the basic integration branch", (
   );
 });
 
-
 test("device enrollment rejects cross-origin requests", () => {
   assert.match(enrollmentRoute, /request\.headers\.get\("origin"\)/);
   assert.match(enrollmentRoute, /request\.headers\.get\("host"\)/);
@@ -68,7 +67,6 @@ test("revoked or invalid device credentials require a fresh login", () => {
   assert.match(loginForm, /enrollment\.status === 409/);
   assert.match(loginForm, /Entre novamente para cadastrá-lo como um novo dispositivo/);
 });
-
 
 const bootstrapMigration = fs.readFileSync(
   path.join(root, "supabase/migrations/20261202090000_issue_97_admin_device_bootstrap.sql"),
@@ -93,15 +91,28 @@ test("break-glass RPC is restricted to service_role and a pending platform-admin
   assert.ok(bootstrapMigration.includes("from public, anon, authenticated, service_role"));
   assert.ok(bootstrapMigration.includes("authorized administrator session already exists"));
   assert.ok(bootstrapMigration.includes("auth.sessions"));
+  assert.match(
+    bootstrapMigration,
+    /bootstrap_approve_admin_device\(\s*p_device_id uuid,[\s\S]*p_operator_login text,[\s\S]*p_triggering_actor text,[\s\S]*p_run_attempt integer/s,
+  );
 });
 
-test("break-glass workflow records the GitHub operator and requires protected DEV secrets", () => {
-  assert.ok(breakGlassWorkflow.includes("environment: device-session-break-glass"));
+test("break-glass workflow is pinned to the exact DEV origin and refuses redirects", () => {
+  assert.ok(breakGlassWorkflow.includes('const expectedDevOrigin = "https://dzsacdtolxrqgwlekzdg.supabase.co"'));
+  assert.ok(breakGlassWorkflow.includes('configuredUrl.origin !== expectedDevOrigin'));
+  assert.ok(breakGlassWorkflow.includes('redirect: "error"'));
   assert.ok(breakGlassWorkflow.includes("CONNEXA_DEV_SERVICE_ROLE_KEY"));
+  assert.ok(breakGlassWorkflow.includes("environment: device-session-break-glass"));
+});
+
+test("break-glass audit captures original actor, triggering actor and run attempt", () => {
   assert.ok(breakGlassWorkflow.includes("OPERATOR_LOGIN: ${{ github.actor }}"));
+  assert.ok(breakGlassWorkflow.includes("TRIGGERING_ACTOR: ${{ github.triggering_actor }}"));
+  assert.ok(breakGlassWorkflow.includes("RUN_ATTEMPT: ${{ github.run_attempt }}"));
   assert.ok(breakGlassWorkflow.includes("p_operator_login: OPERATOR_LOGIN"));
-  assert.ok(breakGlassWorkflow.includes("p_ticket_reference: TICKET_REFERENCE"));
-  assert.ok(breakGlassWorkflow.includes("p_operator_audit_reference: OPERATOR_AUDIT_REFERENCE"));
+  assert.ok(breakGlassWorkflow.includes("p_triggering_actor: TRIGGERING_ACTOR"));
+  assert.ok(breakGlassWorkflow.includes("p_run_attempt: Number(RUN_ATTEMPT)"));
+  assert.ok(bootstrapMigration.includes("triggering_actor=%s; run_attempt=%s"));
 });
 
 test("pending-device page exposes only the device UUID, never the device secret", () => {

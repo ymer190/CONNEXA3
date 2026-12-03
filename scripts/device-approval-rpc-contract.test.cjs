@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { validateDevTarget } = require("./assert-break-glass-dev-target.cjs");
 
 const root = path.resolve(__dirname, "..");
 const frontend = fs.readFileSync(
@@ -97,12 +98,35 @@ test("break-glass RPC is restricted to service_role and a pending platform-admin
   );
 });
 
-test("break-glass workflow is pinned to the exact DEV origin and refuses redirects", () => {
-  assert.ok(breakGlassWorkflow.includes('const expectedDevOrigin = "https://dzsacdtolxrqgwlekzdg.supabase.co"'));
-  assert.ok(breakGlassWorkflow.includes('configuredUrl.origin !== expectedDevOrigin'));
+test("break-glass destination accepts only the exact DEV URL and rejects unsafe targets", () => {
+  assert.equal(
+    validateDevTarget("https://dzsacdtolxrqgwlekzdg.supabase.co"),
+    "https://dzsacdtolxrqgwlekzdg.supabase.co",
+  );
+  assert.equal(
+    validateDevTarget("https://dzsacdtolxrqgwlekzdg.supabase.co/"),
+    "https://dzsacdtolxrqgwlekzdg.supabase.co",
+  );
+  for (const unsafeUrl of [
+    "https://uwrzrwwzkurjdhxituwq.supabase.co",
+    "http://dzsacdtolxrqgwlekzdg.supabase.co",
+    "https://dzsacdtolxrqgwlekzdg.supabase.co.evil.example",
+    "https://user:pass@dzsacdtolxrqgwlekzdg.supabase.co",
+    "https://dzsacdtolxrqgwlekzdg.supabase.co:8443",
+    "https://dzsacdtolxrqgwlekzdg.supabase.co/path",
+    "https://dzsacdtolxrqgwlekzdg.supabase.co/?redirect=https://example.com",
+  ]) {
+    assert.throws(() => validateDevTarget(unsafeUrl), /exact connexa-dev project URL/);
+  }
+  assert.throws(() => validateDevTarget(""), /is required/);
+});
+
+test("break-glass workflow validates destination before the privileged step and refuses redirects", () => {
+  assert.ok(breakGlassWorkflow.includes("node scripts/assert-break-glass-dev-target.cjs"));
   assert.ok(breakGlassWorkflow.includes('redirect: "error"'));
   assert.ok(breakGlassWorkflow.includes("CONNEXA_DEV_SERVICE_ROLE_KEY"));
   assert.ok(breakGlassWorkflow.includes("environment: device-session-break-glass"));
+  assert.ok(breakGlassWorkflow.indexOf("Validate exact DEV destination") < breakGlassWorkflow.indexOf("Approve pending administrator device"));
 });
 
 test("break-glass audit captures original actor, triggering actor and run attempt", () => {
